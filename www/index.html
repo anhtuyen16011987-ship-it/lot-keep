@@ -10188,7 +10188,9 @@ th:first-child{z-index:3}
   <div class="chips" id="chips"></div>
   <label>Nội dung keep thêm (gõ tay)</label><input id="extra" placeholder="Gõ nội dung khác...">
   <label>Số lượng keep</label>
-  <div class="qty"><button class="chip" id="qbox" style="flex:0 0 auto">1 Box</button><input id="qty" inputmode="numeric" placeholder="Ghi tay số lượng"><b>PCS</b></div>
+  <div class="qty"><input id="box" inputmode="numeric" placeholder="Số box"><b>box</b><b>×</b><input id="lotpcs" inputmode="numeric" placeholder="PCS tờ lot"><b>PCS</b></div>
+  <div class="qty" style="margin-top:8px"><b>+</b><input id="qty" inputmode="numeric" placeholder="PCS ghi tay"><b>PCS</b></div>
+  <div class="hint" id="qtot" style="font-weight:700"></div>
   <label>Vị trí trên cuộn</label>
   <div class="chips" id="posChips"><button class="chip" data-p="Đầu roll">Đầu roll</button><button class="chip" data-p="Cuối roll">Cuối roll</button></div>
   <div class="qty" style="margin-top:8px"><input id="meter" inputmode="decimal" placeholder="Hoặc ghi số mét"><b>m</b></div>
@@ -10230,7 +10232,11 @@ function persist(){try{localStorage.setItem("keepRecs",JSON.stringify(recs))}cat
 function say(t){$("msg").textContent=t;setTimeout(()=>$("msg").textContent="",3000)}
 OPTS.forEach(o=>{const b=document.createElement("button");b.className="chip";b.textContent=o;b.onclick=()=>{sel.has(o)?sel.delete(o):sel.add(o);b.classList.toggle("on");if(o==="Lệch chỉ đen")syncBlk()};$("chips").appendChild(b)});
 function addDim(v="",t=""){const d=document.createElement("div");d.className="dim";d.innerHTML='<input placeholder="Kích thước" inputmode="decimal"><input placeholder="± Dung sai" inputmode="decimal"><button class="r">✕</button>';d.children[0].value=v;d.children[1].value=t;d.children[2].onclick=()=>d.remove();$("dims").appendChild(d)}
-$("qbox").onclick=()=>$("qbox").classList.toggle("on");
+const num=v=>{v=parseFloat(String(v||"").replace(",","."));return isNaN(v)?0:v};
+function qtyCalc(){const b=num($("box").value),l=num($("lotpcs").value),h=num($("qty").value),t=b*l+h;
+  let d=[];if(b)d.push(b+" box × "+l);if(h)d.push(h+" ghi tay");return{t:t,d:d.join(" + "),b:b,l:l,h:h}}
+function qtyShow(){const c=qtyCalc();$("qtot").textContent=(c.b&&!c.l)?"⚠️ Nhập PCS trên tờ lot để nhân với số box":(c.t?"Tổng keep: "+c.t+" PCS"+(c.d?" ("+c.d+")":""):"")}
+["box","lotpcs","qty"].forEach(i=>$(i).oninput=qtyShow);
 $("bDim").onclick=()=>addDim();addDim();
 function parse(t){
   const o={};
@@ -10238,12 +10244,12 @@ function parse(t){
   if(h.length>=3){if(/^\d{6}C/i.test(h[0])){o.cut=h[0];o.model=h[1]}else{o.model=h[0];o.cut=h[1]}}
   t.split(/[\r\n,;|\t]+/).forEach(p=>{const m=p.match(/^\s*([^:=]+)[:=]\s*(.+)$/);if(!m)return;const k=m[1].toLowerCase(),v=m[2].trim();
     if(k.includes("model"))o.model=v;else if(k.includes("roll"))o.roll=v;else if(k.includes("cut"))o.cut=v});
-  if(!o.roll){const m=t.match(/\b\d{2}W\d{8,}/i);if(m)o.roll=m[0].toUpperCase()}
+  if(!o.roll){const m=t.match(/(?:^|[^A-Z0-9])([A-Z0-9]{2}W\d{9,13})(?!\d)/i);if(m)o.roll=m[1].toUpperCase()}
   if(!o.cut){const m=t.match(/\d{6}C\d{3,}[A-Z]?/i);if(m)o.cut=m[0]}
   if(!o.model){const m=t.match(/\b\d{2}[A-Z]\(\w+\)/)||t.match(/\b\d{3}[A-Z]-[A-Z0-9]{2,}(?:-[A-Z0-9]+)+\b/i);if(m)o.model=m[0].toUpperCase()}
   return o}
 function apply(t,cv,L){if(cv)setTimeout(()=>doOcr(cv,L),30);$("raw").textContent="Nội dung QR: "+t;const o=parse(t);
-  if(o.model)$("model").value=o.model;if(o.cut)$("cut").value=o.cut;syncBlk();
+  if(o.model)$("model").value=o.model;if(o.cut)$("cut").value=o.cut;if(o.roll)$("roll").value=o.roll;syncBlk();
   say(o.model||o.cut?"✅ Đã lấy Model + Cutting từ QR":"⚠️ Không tách được thông tin, hãy nhập tay")}
 let stream=null,timer=null;
 function stop(){clearInterval(timer);timer=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("cam").style.display="none";$("bScan").textContent="📷 Quét QR"}
@@ -10272,7 +10278,7 @@ async function findQR(S,R){const W=S.width,H=S.height,c=$("cv"),x=c.getContext("
       for(let y=0;y+h<=H+1&&!t;y+=sty)for(let xx=0;xx+w<=W+1&&!t;xx+=stx){t=tr(Math.min(xx,W-w),Math.min(y,H-h),w,h,Math.min(w,800),inv);if(++n%6===0){R("⏳ Đang tìm QR... ("+n+")");await sleep(0)}}}
     if(t)break}
   return t}
-async function processFile(f){if(!f)return;$("roll").value="";$("model").value="";$("cut").value="";syncBlk();
+async function processFile(f){if(!f)return;$("roll").value="";$("lotpcs").value="";qtyShow();$("model").value="";$("cut").value="";syncBlk();
   const R=t=>{$("raw").textContent=t};R("⏳ Đang đọc ảnh...");
   try{const S=await loadImg(f,2000),t=await findQR(S,R);
     if(t)apply(t.data,S,t.L);else if(getOcr())doOcr(S,null,true);else R("⚠️ Ảnh "+S.width+"×"+S.height+": không thấy QR. Chụp gần hơn, QR chiếm ≥ 1/4 khung hình, tránh chói.")
@@ -10302,9 +10308,9 @@ $("bSave").onclick=()=>{
   const opts=[...sel];if($("extra").value.trim())opts.push($("extra").value.trim());
   if(!$("model").value&&!$("cut").value){say("Chưa có thông tin lot");return}
   const d=new Date(),p=n=>String(n).padStart(2,"0");
-  recs.push({qty:[$("qbox").classList.contains("on")?"1 Box":"",pcs($("qty").value)].filter(Boolean).join(", "),d:d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()),time:p(d.getDate())+"/"+p(d.getMonth()+1)+" "+p(d.getHours())+":"+p(d.getMinutes()),model:$("model").value.trim(),roll:$("roll").value.trim(),pos:posText(),fix:fixText(),cut:$("cut").value.trim(),opts:opts.join(", "),dims:dimsText(dims)});
+  const qc=qtyCalc();recs.push({qty:qc.t?qc.t+" PCS":"",qd:qc.d,d:d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()),time:p(d.getDate())+"/"+p(d.getMonth()+1)+" "+p(d.getHours())+":"+p(d.getMinutes()),model:$("model").value.trim(),roll:$("roll").value.trim(),pos:posText(),fix:fixText(),cut:$("cut").value.trim(),opts:opts.join(", "),dims:dimsText(dims)});
   persist();render();clearForm();say("✅ Đã lưu")};
-function clearForm(){["model","cut","roll","extra","qty","meter","fixMm","fixTxt"].forEach(i=>$(i).value="");$("raw").textContent="";$("qbox").classList.remove("on");sel.clear();document.querySelectorAll(".chip").forEach(c=>c.classList.remove("on"));$("dims").innerHTML="";$("blkmsg").textContent="";addDim()}
+function clearForm(){["model","cut","roll","extra","qty","box","lotpcs","meter","fixMm","fixTxt"].forEach(i=>$(i).value="");$("raw").textContent="";qtyShow();sel.clear();document.querySelectorAll(".chip").forEach(c=>c.classList.remove("on"));$("dims").innerHTML="";$("blkmsg").textContent="";addDim()}
 $("bClear").onclick=clearForm;
 function tsv(){return ["Giờ\tModel\tCutting\tRoll No\tVị trí\tNội dung keep\tSố lượng keep\tKích thước phụ\tCách xử lý"].concat(fl().map(r=>[r.time,r.model,r.cut,r.roll||"",r.pos||"",r.opts,r.qty||"",r.dims,r.fix||""].join("\t"))).join("\n")}
 $("bDel").onclick=()=>{if(confirm("Xoá toàn bộ bảng Keep?")){recs=[];persist();render()}};
@@ -10312,7 +10318,7 @@ function say2(t){$("msg2").textContent=t;$("msg").textContent=t;setTimeout(()=>{
 function boldU(t){return String(t).normalize("NFD").replace(/[A-Za-z0-9\u0111\u0110]/g,c=>{
   if(c==="\u0111")return String.fromCodePoint(0x1D5F1)+"\u0335";if(c==="\u0110")return String.fromCodePoint(0x1D5D7)+"\u0335";
   const n=c.charCodeAt(0);if(n>=65&&n<=90)return String.fromCodePoint(0x1D5D4+n-65);if(n>=97&&n<=122)return String.fromCodePoint(0x1D5EE+n-97);return String.fromCodePoint(0x1D7EC+n-48)})}
-function oneText(r){const B=boldU;return "📋 "+B("KEEP")+" "+r.time+"\n"+B("Model")+": "+r.model+"\n"+B("Cutting")+": "+r.cut+"\n"+B("Roll No")+": "+(r.roll||"-")+"\n"+B("Vị trí")+": "+(r.pos||"-")+"\n"+B("Nội dung keep")+": "+(r.opts||"-")+"\n"+B("Số lượng keep")+": "+(r.qty||"-")+"\n"+B("Kích thước phụ")+": "+(r.dims||"-")+"\n"+B("Cách xử lý")+": "+(r.fix||"-")}
+function oneText(r){const B=boldU;return "📋 "+B("KEEP")+" "+r.time+"\n"+B("Model")+": "+r.model+"\n"+B("Cutting")+": "+r.cut+"\n"+B("Roll No")+": "+(r.roll||"-")+"\n"+B("Vị trí")+": "+(r.pos||"-")+"\n"+B("Nội dung keep")+": "+(r.opts||"-")+"\n"+B("Số lượng keep")+": "+(r.qty||"-")+(r.qd?" ("+r.qd+")":"")+"\n"+B("Kích thước phụ")+": "+(r.dims||"-")+"\n"+B("Cách xử lý")+": "+(r.fix||"-")}
 function copyT(t){try{const a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;top:0;opacity:0";document.body.appendChild(a);a.select();a.setSelectionRange(0,99999);const ok=document.execCommand("copy");a.remove();if(ok)return true}catch(e){}try{navigator.clipboard.writeText(t);return true}catch(e){}return false}
 async function sendZalo(t){copyT(t);say2(gon()?"✅ Đã copy. Vào nhóm, nhấn giữ ô nhắn tin → Dán":"✅ Đã copy. Mở Zalo, chọn chỗ gửi rồi Dán");openApp()}
 function zalo(r){if(!r){say2("Chưa có bản keep nào");return}sendZalo(oneText(r))}
@@ -10390,10 +10396,10 @@ function rot(S,deg,mx){const k=Math.min(1,mx/Math.max(S.width,S.height)),w=Math.
   c.width=sw;c.height=sh;const g=c.getContext("2d",{willReadFrequently:true});g.fillStyle="#fff";g.fillRect(0,0,sw,sh);g.translate(sw/2,sh/2);g.rotate(deg*Math.PI/180);g.drawImage(S,-w/2,-h/2,w,h);return enh(c)}
 function getOcr(){if(typeof Tesseract==="undefined")return null;
   if(!ocrP)ocrP=Tesseract.createWorker("eng",1,{workerPath:"tesseract/worker.min.js",corePath:"tesseract/",langPath:"tesseract/lang",workerBlobURL:false,cacheMethod:"none"}).catch(e=>{ocrP=null;throw e});return ocrP}
-async function ocr(cv,wl){const w=await getOcr();await w.setParameters({tessedit_pageseg_mode:"6",tessedit_char_whitelist:wl||""});return(await w.recognize(cv)).data.text}
-function findRoll(t){t=String(t);const fx=c=>/[oO]/.test(c)?"0":/[lI|]/.test(c)?"1":c;
-  let m=t.match(/\b([0-9OolI])([0-9OolI])W[ ]?((?:[0-9OolI][ ]?){8,14})/i);
-  if(m)return fx(m[1])+fx(m[2])+"W"+m[3].replace(/ /g,"").replace(/[oO]/g,"0").replace(/[lI|]/g,"1");
+async function ocr(cv,wl,psm){const w=await getOcr();await w.setParameters({tessedit_pageseg_mode:String(psm||6),tessedit_char_whitelist:wl||""});return(await w.recognize(cv)).data.text}
+function findRoll(t){t=String(t);const dg=x=>x.replace(/ /g,"").replace(/[oOQD]/g,"0").replace(/[lI|]/g,"1");
+  let m=t.match(/(?:^|[^A-Za-z0-9])([A-Z0-9]{2})W[ ]?((?:[0-9OolI|][ ]?){10,12})(?![0-9])/);
+  if(m&&dg(m[2]).length>=10)return m[1]+"W"+dg(m[2]);
   m=t.match(/(?:^|\D)(\d{2})\s?[WVMwvm]{1,2}\s?(\d{10,12})(?!\d)/);return m?m[1]+"W"+m[2]:null}
 function fillExtra(tx){const c=tx.match(/\b\d{6}C\d{3,}[A-Z]?\b/i),mm=tx.match(/\b\d{2}[A-Z]\(\w+\)/)||tx.match(/\b\d{3}[A-Z]-[A-Z0-9]{2,}(?:-[A-Z0-9]+)+\b/i);
   if(c&&!$("cut").value)$("cut").value=c[0].toUpperCase();if(mm&&!$("model").value){$("model").value=mm[0].toUpperCase();syncBlk()}}
@@ -10401,12 +10407,17 @@ function fillExtra(tx){const c=tx.match(/\b\d{6}C\d{3,}[A-Z]?\b/i),mm=tx.match(/
 async function doOcr(S,L,solo){const R=$("raw"),old=solo?"":R.textContent,t0=Date.now();
   if(!getOcr()){if(solo)R.textContent="⚠️ Đọc Roll No từ ảnh chỉ chạy trong app cài trên iPhone (bản IPA). Trang web hãy gõ tay.";return}
   R.textContent=old+" ⏳ Đang đọc Roll No...";
-  try{let rn=null,tx="";
-    if(L){tx=await ocr(cropUp(S,L,-7.4,-2.4,0.85,1.7,150),"0123456789W ");rn=findRoll(tx);
-      if(!rn){tx=await ocr(cropUp(S,L,-8.8,1.3,-1.3,3.7,130));rn=findRoll(tx);fillExtra(tx)}}
+  try{let rn=null,tx="",pq="";
+    if(L){rn=$("roll").value.trim()||null;
+      if(!rn){tx=await ocr(cropUp(S,L,-7,-1.8,-0.4,2,130),"",11);rn=findRoll(tx);
+        if(!rn){tx=await ocr(cropUp(S,L,-8.8,1.3,-1.3,3.7,130),"",11);rn=findRoll(tx);fillExtra(tx)}}
+      /* PCS trên tờ lot: ô dưới QR (mẫu "Quantity (pcs)") hoặc ô trên QR (mẫu "Q.ty") */
+      if(!$("lotpcs").value){let q=null;
+        for(const w of [[0.1,1.25,1.95,2.9],[0.1,1.25,-0.9,-0.1]]){const t=await ocr(cropUp(S,L,w[0],w[1],w[2],w[3],120),"0123456789",7),m=String(t).match(/\d{1,4}/);if(m){q=m[0];break}}
+        if(q){$("lotpcs").value=q;qtyShow();pq=q}}}
     else{for(const d of [0,90,270,180]){tx=await ocr(rot(S,d,1400));rn=findRoll(tx);fillExtra(tx);if(rn||/CUTTING|PART\s*N|MODEL/i.test(tx))break}}
     const sec=((Date.now()-t0)/1000).toFixed(1)+"s";
-    if(rn){$("roll").value=rn;R.textContent=old+" ✅ Roll No: "+rn+" ("+sec+")"}else R.textContent=old+" ⚠️ Không đọc được Roll No, hãy chụp rõ dòng ROLL No hoặc gõ tay"
+    if(rn){$("roll").value=rn;R.textContent=old+" ✅ Roll No: "+rn+(pq?" · PCS tờ lot: "+pq:"")+" ("+sec+")"}else R.textContent=old+(pq?" ✅ PCS tờ lot: "+pq+" · ":" ")+"⚠️ Không đọc được Roll No, hãy chụp rõ dòng ROLL No hoặc gõ tay"
   }catch(e){R.textContent=old+" ⚠️ Lỗi đọc Roll No: "+(e&&e.message||e)}}
 if($("fRoll"))$("fRoll").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;$("raw").textContent="⏳ Đang xử lý ảnh...";
   try{const S=await loadImg(f,2000),t=await findQR(S,m=>{$("raw").textContent=m});await doOcr(S,t?t.L:null,true)}
