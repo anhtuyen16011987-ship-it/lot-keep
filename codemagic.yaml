@@ -62,14 +62,24 @@ workflows:
 
       - name: Build (khong ky)
         script: |
+          mkdir -p build
+          set -o pipefail
           xcodebuild \
             -workspace ios/App/App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -archivePath "$PWD/build/App.xcarchive" \
             archive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build/xcodebuild.log || {
+              echo "=================== LOI XCODE (tom tat) ==================="
+              grep -nE "error:|\*\* ARCHIVE FAILED|fatal|No such|not found|requires" build/xcodebuild.log | head -40
+              echo "=================== 60 dong cuoi ==================="
+              tail -60 build/xcodebuild.log
+              exit 1
+            }
 
       - name: Dong goi IPA
         script: |
@@ -79,3 +89,4 @@ workflows:
 
     artifacts:
       - LotKeep.ipa
+      - build/xcodebuild.log
