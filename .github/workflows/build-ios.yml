@@ -1,0 +1,104 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Lay ma nguon
+        uses: actions/checkout@v4
+
+      - name: Cai Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Cai thu vien
+        run: npm install --legacy-peer-deps
+
+      - name: Chep OCR (Tesseract) vao app
+        run: |
+          mkdir -p www/tesseract/lang
+          cp node_modules/tesseract.js/dist/tesseract.min.js node_modules/tesseract.js/dist/worker.min.js www/tesseract/
+          cp node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js www/tesseract/
+          cp node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz www/tesseract/lang/
+
+      - name: Tao project iOS
+        run: npx cap add ios
+
+      - name: Gan icon app
+        run: |
+          D=ios/App/App/Assets.xcassets/AppIcon.appiconset
+          mkdir -p $D
+          cp assets/icon-1024.png "$D/AppIcon-512@2x.png"
+          cat > $D/Contents.json <<'JSON'
+          {
+            "images": [
+              {
+                "filename": "AppIcon-512@2x.png",
+                "idiom": "universal",
+                "platform": "ios",
+                "size": "1024x1024"
+              }
+            ],
+            "info": { "author": "xcode", "version": 1 }
+          }
+          JSON
+
+      - name: Cap quyen camera va Zalo
+        run: |
+          P=ios/App/App/Info.plist
+          setkey() { /usr/libexec/PlistBuddy -c "Set :$1 $2" $P 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :$1 string $2" $P; }
+          setkey NSCameraUsageDescription "Dung camera de quet ma QR tren to lot"
+          setkey NSPhotoLibraryUsageDescription "Chon anh ma QR de doc"
+          setkey NSPhotoLibraryAddUsageDescription "Luu anh to lot vao thu vien Anh"
+          /usr/libexec/PlistBuddy -c "Delete :LSApplicationQueriesSchemes" $P 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes array" $P
+          /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes:0 string zalo" $P
+
+      - name: Dong bo web vao iOS
+        run: npx cap sync ios
+
+      - name: Build (khong ky)
+        run: |
+          mkdir -p build
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/App.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build/xcodebuild.log || {
+              echo "=================== LOI XCODE (tom tat) ==================="
+              grep -nE "error:|\*\* ARCHIVE FAILED|fatal|No such|not found|requires" build/xcodebuild.log | head -40
+              exit 1
+            }
+
+      - name: Dong goi IPA
+        run: |
+          mkdir Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app Payload/
+          zip -qry LotKeep.ipa Payload
+
+      - name: Tai IPA ve
+        uses: actions/upload-artifact@v4
+        with:
+          name: LotKeep-ipa
+          path: LotKeep.ipa
+
+      - name: Tai log build ve (neu loi)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
